@@ -48,11 +48,16 @@ class UpdatePassword(SQLModel):
 
 
 # Database model, database table inferred from class name
+
+    
 class User(UserBase, table=True):
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
     hashed_password: str
     created_at: datetime | None = Field(default_factory=get_datetime_utc)
     items: list[Item] = Relationship(back_populates="owner", cascade_delete=True)
+    alert_subscriptions: list[AlertSubscription] = Relationship(
+        back_populates="owner", cascade_delete=True
+    )    
 
 
 # Properties to return via API, id is always required
@@ -104,7 +109,39 @@ class ItemsPublic(SQLModel):
     data: list[ItemPublic]
     count: int
 
+# Shared properties
+class AlertSubscriptionBase(SQLModel):
+    city: str = Field(min_length=1, max_length=100)
+    aqi_threshold: int = Field(ge=0, le=500)
 
+
+# Properties to receive on subscription creation
+class AlertSubscriptionCreate(AlertSubscriptionBase):
+    pass
+
+
+# Database model, database table inferred from class name
+class AlertSubscription(AlertSubscriptionBase, table=True):
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    created_at: datetime | None = Field(default_factory=get_datetime_utc)
+    last_notified_at: datetime | None = None
+    owner_id: uuid.UUID = Field(
+        foreign_key="user.id", nullable=False, ondelete="CASCADE"
+    )
+    owner: User | None = Relationship(back_populates="alert_subscriptions")
+
+
+# Properties to return via API, id is always required
+class AlertSubscriptionPublic(AlertSubscriptionBase):
+    id: uuid.UUID
+    owner_id: uuid.UUID
+    created_at: datetime | None = None
+    last_notified_at: datetime | None = None
+
+
+class AlertSubscriptionsPublic(SQLModel):
+    data: list[AlertSubscriptionPublic]
+    count: int
 # Generic message
 class Message(SQLModel):
     message: str
