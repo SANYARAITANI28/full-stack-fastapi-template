@@ -1,10 +1,11 @@
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from sqlmodel import col, func, select
 
-from app.api.deps import CurrentUser, SessionDep
+from app.alerts import check_and_send_alerts
+from app.api.deps import CurrentUser, SessionDep, get_current_active_superuser
 from app.models import (
     AlertSubscription,
     AlertSubscriptionCreate,
@@ -88,3 +89,16 @@ def delete_subscription(
     session.delete(subscription)
     session.commit()
     return Message(message="Subscription deleted successfully")
+
+
+@router.post(
+    "/run-check",
+    dependencies=[Depends(get_current_active_superuser)],
+)
+def run_alert_check(session: SessionDep) -> Message:
+    """
+    Check all subscriptions against the forecast and send alert emails.
+    Superusers only.
+    """
+    sent = check_and_send_alerts(session)
+    return Message(message=f"Alert check complete: {sent} email(s) sent")
