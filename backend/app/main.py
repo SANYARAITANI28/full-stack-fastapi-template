@@ -1,3 +1,6 @@
+import asyncio  # NEW
+import os  # NEW
+from contextlib import asynccontextmanager  # NEW
 from pathlib import Path
 
 import sentry_sdk
@@ -7,12 +10,27 @@ from starlette.middleware.cors import CORSMiddleware
 
 from app.api.main import api_router
 from app.core.config import settings
+from app.scheduler import alert_loop  # NEW
 
 FRONTEND_DIR = Path(__file__).parent / "frontend"
 
 
 def custom_generate_unique_id(route: APIRoute) -> str:
     return f"{route.tags[0]}-{route.name}"
+
+
+@asynccontextmanager  # NEW
+async def lifespan(app: FastAPI):  # NEW
+    task = None
+    if os.getenv("ENABLE_SCHEDULER", "true").lower() == "true":
+        task = asyncio.create_task(alert_loop())
+    yield
+    if task:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
 
 
 if settings.SENTRY_DSN and settings.FASTAPI_ENV != "development":
@@ -22,6 +40,7 @@ app = FastAPI(
     title=settings.PROJECT_NAME,
     openapi_url=f"{settings.API_V1_STR}/openapi.json",
     generate_unique_id_function=custom_generate_unique_id,
+    lifespan=lifespan,  # NEW
 )
 
 app.add_middleware(
