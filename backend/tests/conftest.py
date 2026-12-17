@@ -1,3 +1,4 @@
+import os
 from collections.abc import Generator
 
 import pytest
@@ -10,6 +11,7 @@ from app.main import app
 from app.models import Item, User
 from tests.utils.user import authentication_token_from_email
 from tests.utils.utils import get_superuser_token_headers
+os.environ["ENABLE_SCHEDULER"] = "false"
 
 
 @pytest.fixture(scope="session", autouse=True)

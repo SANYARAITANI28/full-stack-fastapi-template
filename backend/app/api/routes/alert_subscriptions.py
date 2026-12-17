@@ -55,6 +55,8 @@ def create_subscription(
     Subscribe to AQI alerts for a city.
     """
     city = subscription_in.city.strip().title()
+    if not city:
+        raise HTTPException(status_code=422, detail="City must not be blank")
     existing = session.exec(
         select(AlertSubscription).where(
             AlertSubscription.owner_id == current_user.id,
