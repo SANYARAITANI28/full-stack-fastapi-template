@@ -1,88 +1,96 @@
-# Full Stack FastAPI Template
+# AQI Alerts: a FastAPI full-stack project with scheduled email alerts
 
-[![Test Docker Compose](../../actions/workflows/test-docker-compose.yml/badge.svg)](../../actions/workflows/test-docker-compose.yml)
-[![Test Backend](../../actions/workflows/test-backend.yml/badge.svg)](../../actions/workflows/test-backend.yml)
+A fork of the open-source [Full Stack FastAPI Template](https://github.com/fastapi/full-stack-fastapi-template) (MIT license), extended with an **air-quality alert system**. Users subscribe to a city and an AQI threshold, and a background job emails them when the forecast reaches that threshold.
 
-## Technology Stack and Features
+> The authentication, user management, items, frontend and Docker setup come from the original template. The alert feature described below is my addition. The original template documentation is kept in [`TEMPLATE_README.md`](TEMPLATE_README.md).
 
-- ⚡ [**FastAPI**](https://fastapi.tiangolo.com) for the Python backend API.
-  - 🧰 [SQLModel](https://sqlmodel.tiangolo.com) for the Python SQL database interactions (ORM).
-  - 🔍 [Pydantic](https://docs.pydantic.dev), used by FastAPI, for the data validation and settings management.
-  - 💾 [PostgreSQL](https://www.postgresql.org) as the SQL database.
-- 🚀 [React](https://react.dev) for the frontend.
-  - 🧩 Built into the backend application and served by FastAPI on the same domain as the API.
-  - 💃 Using TypeScript, hooks, [Vite](https://vitejs.dev), and other parts of a modern frontend stack.
-  - 🎨 [Tailwind CSS](https://tailwindcss.com) and [shadcn/ui](https://ui.shadcn.com) for the frontend components.
-  - 🤖 An automatically generated frontend client.
-  - 🧪 [Playwright](https://playwright.dev) for end-to-end testing.
-  - 🦇 Dark mode support.
-- ☁️ [FastAPI Cloud](https://fastapicloud.com) for deployment.
-- 🐋 [Docker Compose](https://www.docker.com) for local services and self-hosted deployment.
-  - 📞 [Traefik](https://traefik.io) as a reverse proxy with automatic HTTPS.
-- 🔒 Secure password hashing by default.
-- 🔑 JWT (JSON Web Token) authentication.
-- 📫 Email-based password recovery.
-- ✉️ [React Email](https://react.email) for email templates.
-- 📬 [Mailpit](https://mailpit.axllent.org) for local email testing during development.
-- ✅ Tests with [Pytest](https://pytest.org).
-- 🏭 CI (continuous integration) and CD (continuous deployment) based on GitHub Actions.
+## What I added
 
-### Dashboard Login
+- **Alert subscriptions:** a new database table and migration, linked to users.
+- **REST API** (`/api/v1/alert-subscriptions/`) to create, list and delete a user's alerts. Each user only sees and deletes their own.
+- **Input validation:** the AQI threshold must be 0 to 500, city names are trimmed and normalized, blank cities are rejected, and a user cannot subscribe to the same city twice (case-insensitive).
+- **Forecast module** that reads recent AQI readings per city from a dataset and returns a forecast.
+- **Alert engine:** compares each subscription's threshold with the forecast and sends an HTML email using a Jinja template. A 24-hour cooldown prevents repeat emails, inactive users are skipped, and a failed send is not marked as notified, so it is retried on the next run.
+- **Background scheduler** that runs the check at startup and then every 24 hours.
+- **Admin endpoint** (`POST /api/v1/alert-subscriptions/run-check`, superusers only) to trigger a check manually.
+- **39 new tests** (17 for the API, 22 for the alert and forecast logic).
 
-![Dashboard login screenshot](img/login.png)
+## How it works
 
-### Dashboard - Admin
+```
+User ──► POST /alert-subscriptions/ ──► PostgreSQL (alertsubscription table)
+                                              │
+Scheduler (every 24 h) / admin run-check ─────┤
+                                              ▼
+                              forecast_aqi(city) ──► compare with threshold
+                                              │
+                                              ▼
+                       send_email() via SMTP ──► user inbox
+                                              │
+                                  last_notified_at updated
+```
 
-![Admin dashboard screenshot](img/dashboard.png)
+## Tech stack
 
-### Dashboard - Items
+Python, FastAPI, SQLModel, PostgreSQL, Alembic, Pydantic, pytest, Docker Compose, GitHub Actions, Mailpit (local email testing). The frontend is the template's React app.
 
-![Items dashboard screenshot](img/dashboard-items.png)
+## Run it locally
 
-### Dashboard - Dark Mode
+Requires Docker Desktop.
 
-![Dark mode dashboard screenshot](img/dashboard-dark.png)
+```bash
+git clone https://github.com/SANYARAITANI28/full-stack-fastapi-template.git
+cd full-stack-fastapi-template
+```
 
-### React Email Templates
+1. Open `.env` and replace every `changethis` value (`SECRET_KEY`, `FIRST_SUPERUSER_PASSWORD`, `POSTGRES_PASSWORD`) with random strings:
+   ```bash
+   python -c "import secrets; print(secrets.token_urlsafe(32))"
+   ```
+2. Start the stack:
+   ```bash
+   docker compose watch
+   ```
+3. In a second terminal, create the database tables and the first admin user:
+   ```bash
+   docker compose exec backend bash scripts/prestart.sh
+   ```
+4. Open:
+   - App: http://localhost:8000
+   - API docs: http://localhost:8000/docs
+   - Email inbox (Mailpit): http://localhost:8025
 
-![Email templates screenshot](img/react-email.png)
+Log in with `FIRST_SUPERUSER` and `FIRST_SUPERUSER_PASSWORD` from `.env`.
 
-### Mailpit - Local Email Testing
+### Try the alerts
 
-![Mailpit screenshot](img/mailpit.png)
+1. In the API docs, click **Authorize** and log in.
+2. `POST /api/v1/alert-subscriptions/` with `{"city": "Delhi", "aqi_threshold": 200}`.
+3. `POST /api/v1/alert-subscriptions/run-check` (superuser only).
+4. Open http://localhost:8025 to read the alert email.
 
-### Interactive API Documentation
+## Tests
 
-![API docs](img/docs.png)
+```bash
+docker compose exec backend bash scripts/tests-start.sh
+```
 
-## How to Use It
+97 tests pass (the template's plus the 39 new ones), and they run in GitHub Actions on every push.
 
-Click the **Use this template** button at the top of this page to create a new repository.
+The test suite's cleanup deletes every user in the development database, including the admin. Re-create it afterwards:
 
-## Backend Development
+```bash
+docker compose exec backend python app/initial_data.py
+```
 
-Backend docs: [backend/README.md](./backend/README.md).
+Set `ENABLE_SCHEDULER=false` to stop the scheduler from starting (the tests do this automatically).
 
-## Frontend Development
+## Current limitations
 
-Frontend docs: [frontend/README.md](./frontend/README.md).
+- The forecast is a **baseline**: the average of the last three AQI readings for a city in a static CSV file. Replacing it with a trained model is the next step.
+- The scheduler runs inside the API process. That is fine for a single instance. With several workers, a dedicated worker or a task queue would be needed.
+- Users manage alerts through the API; there is no frontend page for them yet.
 
-## Deployment
+## Credits
 
-FastAPI Cloud deployment: [deployment.md](./deployment.md).
-
-Self-hosted deployment with Docker Compose: [deployment-docker-compose.md](./deployment-docker-compose.md).
-
-## Development
-
-General development docs: [development.md](./development.md).
-
-This includes the local FastAPI and Vite workflow, Docker Compose services, `.env` configuration, and more.
-
-## Release Notes
-
-Check the file [release-notes.md](./release-notes.md).
-
-## License
-
-The Full Stack FastAPI Template is licensed under the terms of the MIT license.
+Based on the [Full Stack FastAPI Template](https://github.com/fastapi/full-stack-fastapi-template) by Sebastián Ramírez and contributors, used under the MIT license. The AQI alert feature, its tests and this documentation were written by [Sanya Raitani](https://github.com/SANYARAITANI28).
